@@ -1,0 +1,274 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  admin
+  student
+}
+
+enum Medium {
+  bangla
+  english
+}
+
+enum SourceType {
+  govt_textbook
+  guide_book
+  test_paper
+}
+
+enum UploadedFileType {
+  document
+  image
+  audio
+}
+
+enum IngestionStatus {
+  uploaded
+  ocr_pending
+  ocr_done
+  chunked
+  embedded
+  indexed
+  failed
+}
+
+enum QuestionType {
+  mcq
+  short
+  descriptive
+  math_step
+}
+
+enum AttemptStatus {
+  draft
+  submitted
+  evaluated
+}
+
+model User {
+  id                 Int                 @id @default(autoincrement())
+  role               UserRole            @default(student)
+  displayName        String
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  profile            Profile?
+  preferences        StudentPreference?
+  testsCreated       Test[]              @relation("TestCreator")
+  attempts           Attempt[]
+  feedbackReports    FeedbackReport[]
+  uploadedFiles      UploadedFile[]
+}
+
+model Profile {
+  id                 Int       @id @default(autoincrement())
+  userId             Int       @unique
+  classLevel         Int
+  medium             Medium
+  schoolName         String?
+  district           String?
+  user               User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model StudentPreference {
+  id                 Int       @id @default(autoincrement())
+  userId             Int       @unique
+  favoriteSubjectId  Int?
+  weakTopics         String[]
+  targetScore        Int?
+  user               User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Class {
+  id                 Int       @id @default(autoincrement())
+  classLevel         Int
+  medium             Medium
+  name               String
+  subjects           Subject[]
+
+  @@unique([classLevel, medium])
+}
+
+model Subject {
+  id                 Int       @id @default(autoincrement())
+  classId            Int
+  name               String
+  class              Class     @relation(fields: [classId], references: [id], onDelete: Cascade)
+  chapters           Chapter[]
+
+  @@index([classId])
+}
+
+model Chapter {
+  id                 Int       @id @default(autoincrement())
+  subjectId          Int
+  chapterNumber      Int
+  title              String
+  subject            Subject   @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  books              Book[]
+  documentChunks     DocumentChunk[]
+  tests              Test[]
+
+  @@unique([subjectId, chapterNumber])
+  @@index([subjectId])
+}
+
+model Book {
+  id                 Int         @id @default(autoincrement())
+  chapterId          Int
+  sourceType         SourceType
+  bookName           String
+  language           Medium
+  chapter            Chapter     @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  uploadedFiles      UploadedFile[]
+
+  @@index([chapterId])
+}
+
+model UploadedFile {
+  id                 Int               @id @default(autoincrement())
+  userId             Int
+  bookId             Int?
+  fileType           UploadedFileType
+  originalName       String
+  mimeType           String
+  path               String
+  hash               String            @unique
+  sizeBytes          BigInt
+  ingestionStatus    IngestionStatus   @default(uploaded)
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+
+  user               User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  book               Book?             @relation(fields: [bookId], references: [id])
+  chunks             DocumentChunk[]
+
+  @@index([bookId])
+  @@index([ingestionStatus])
+}
+
+model DocumentChunk {
+  id                 Int       @id @default(autoincrement())
+  uploadedFileId     Int
+  chapterId          Int
+  chunkIndex         Int
+  content            String
+  topic              String?
+  pageNumber         Int?
+  language           Medium
+  vectorId           String?   @unique
+  metadataJson       Json?
+  createdAt          DateTime  @default(now())
+
+  uploadedFile       UploadedFile @relation(fields: [uploadedFileId], references: [id], onDelete: Cascade)
+  chapter            Chapter      @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+
+  @@index([uploadedFileId])
+  @@index([chapterId])
+}
+
+model Test {
+  id                 Int       @id @default(autoincrement())
+  creatorId          Int
+  chapterId          Int
+  title              String
+  difficulty         String
+  questionCount      Int
+  createdAt          DateTime  @default(now())
+
+  creator            User      @relation("TestCreator", fields: [creatorId], references: [id], onDelete: Cascade)
+  chapter            Chapter   @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  questions          TestQuestion[]
+  attempts           Attempt[]
+
+  @@index([chapterId])
+}
+
+model TestQuestion {
+  id                 Int          @id @default(autoincrement())
+  testId             Int
+  questionType       QuestionType
+  prompt             String
+  marks              Int
+  answerKey          String?
+  rubricJson         Json?
+  optionsJson        Json?
+
+  test               Test         @relation(fields: [testId], references: [id], onDelete: Cascade)
+  studentAnswers     StudentAnswer[]
+
+  @@index([testId])
+}
+
+model Attempt {
+  id                 Int          @id @default(autoincrement())
+  userId             Int
+  testId             Int
+  status             AttemptStatus @default(draft)
+  totalMarks         Int?
+  score              Float?
+  startedAt          DateTime      @default(now())
+  submittedAt        DateTime?
+  evaluatedAt        DateTime?
+
+  user               User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  test               Test          @relation(fields: [testId], references: [id], onDelete: Cascade)
+  answers            StudentAnswer[]
+  evaluation         Evaluation?
+  feedbackReports    FeedbackReport[]
+
+  @@index([userId])
+  @@index([testId])
+}
+
+model StudentAnswer {
+  id                 Int       @id @default(autoincrement())
+  attemptId          Int
+  questionId         Int
+  typedAnswer        String?
+  imageFileId        Int?
+  audioFileId        Int?
+
+  attempt            Attempt   @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  question           TestQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@unique([attemptId, questionId])
+  @@index([questionId])
+}
+
+model Evaluation {
+  id                 Int       @id @default(autoincrement())
+  attemptId          Int       @unique
+  score              Float
+  confidence         Float
+  correctnessAnalysis String
+  missingPoints      String
+  mistakes           String
+  suggestions        String
+  rubricBreakdown    Json?
+  createdAt          DateTime  @default(now())
+
+  attempt            Attempt   @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+}
+
+model FeedbackReport {
+  id                 Int       @id @default(autoincrement())
+  userId             Int
+  attemptId          Int
+  summary            String
+  weakTopics         String[]
+  suggestedPlan      String
+  createdAt          DateTime  @default(now())
+
+  user               User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  attempt            Attempt   @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([attemptId])
+}

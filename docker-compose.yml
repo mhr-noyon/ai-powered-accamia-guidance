@@ -1,0 +1,82 @@
+version: '3.9'
+
+services:
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    container_name: bd-edu-web
+    environment:
+      NEXT_PUBLIC_API_BASE_URL: http://localhost:4000
+    ports:
+      - "3000:3000"
+    depends_on:
+      - api
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    container_name: bd-edu-api
+    environment:
+      API_PORT: 4000
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/bd_edu_ai
+      AI_SERVICE_URL: http://ai-service:8000
+      UPLOAD_DIR: /app/uploads
+      RATE_LIMIT_PER_MINUTE: 60
+    volumes:
+      - uploads_data:/app/uploads
+    ports:
+      - "4000:4000"
+    depends_on:
+      - postgres
+      - redis
+      - ai-service
+
+  ai-service:
+    build:
+      context: ./services/ai-service
+      dockerfile: Dockerfile
+    container_name: bd-edu-ai-service
+    environment:
+      AI_PORT: 8000
+      STORAGE_DIR: /app/storage
+      SOURCE_DOCS_DIR: /app/storage/source-docs
+      PROCESSED_DIR: /app/storage/processed
+      UPLOADS_DIR: /app/storage/uploads
+      FAISS_INDEX_DIR: /app/storage/faiss
+      EMBEDDING_MODEL: sentence-transformers/all-MiniLM-L6-v2
+      WHISPER_MODEL: small
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.0-flash}
+      QWEN_API_KEY: ${QWEN_API_KEY:-}
+      QWEN_MODEL: ${QWEN_MODEL:-qwen-turbo}
+      LLM_ROUTING_POLICY: ${LLM_ROUTING_POLICY:-gemini_primary}
+      LLM_REQUEST_TIMEOUT_SECONDS: 45
+      LLM_MAX_RETRIES: 2
+    volumes:
+      - ./storage:/app/storage
+    ports:
+      - "8000:8000"
+
+  postgres:
+    image: postgres:16
+    container_name: bd-edu-postgres
+    environment:
+      POSTGRES_DB: bd_edu_ai
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+
+  redis:
+    image: redis:7
+    container_name: bd-edu-redis
+    ports:
+      - "6379:6379"
+
+volumes:
+  pg_data:
+  uploads_data:
